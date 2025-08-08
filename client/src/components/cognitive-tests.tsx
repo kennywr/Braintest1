@@ -30,10 +30,19 @@ function useTestResults() {
 
   const saveTestResult = useMutation({
     mutationFn: async (data: { testType: string; results: any }) => {
-      return await apiRequest("/api/test-results", "POST", data);
+      if (isAuthenticated) {
+        return await apiRequest("/api/test-results", "POST", data);
+      } else {
+        // Save to local storage for unauthenticated users
+        addResult(data.testType, data.results);
+        setLocalResults(loadResults());
+        return data;
+      }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/test-results"] });
+      if (isAuthenticated) {
+        queryClient.invalidateQueries({ queryKey: ["/api/test-results"] });
+      }
     },
     onError: (error: Error) => {
       if (isUnauthorizedError(error)) {
