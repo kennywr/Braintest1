@@ -7,22 +7,111 @@ import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, LineChart, Line, CartesianGrid } from "recharts";
 import { ChevronRight, Play, Square, RefreshCcw, History, Brain, Activity, Save } from "lucide-react";
-import { loadResults, saveResults, addResult, clearTestResults, clearAllResults, TestResults } from "@/lib/storage";
 import { ms, mean, stdev, formatDate, scoreForChart } from "@/lib/test-utils";
+import { useAuth } from "@/hooks/useAuth";
+import { isUnauthorizedError } from "@/lib/authUtils";
+import { useToast } from "@/hooks/use-toast";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
 
-function useLocalResults() {
-  const [results, setResults] = useState<TestResults>(() => loadResults());
-  const resetAll = () => {
-    clearAllResults();
-    setResults({});
+function useTestResults() {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  
+  const { data: testResults = [] } = useQuery({
+    queryKey: ["/api/test-results"],
+    retry: false,
+  });
+
+  const saveTestResult = useMutation({
+    mutationFn: async (data: { testType: string; results: any }) => {
+      return await apiRequest("/api/test-results", "POST", data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/test-results"] });
+    },
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Error",
+        description: "Failed to save test result. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const deleteTestResults = useMutation({
+    mutationFn: async (testType?: string) => {
+      const url = testType 
+        ? `/api/test-results?testType=${testType}` 
+        : "/api/test-results";
+      return await apiRequest(url, "DELETE");
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/test-results"] });
+    },
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        });
+        setTimeout(() => {
+          window.location.href = "/api/login";
+        }, 500);
+        return;
+      }
+      toast({
+        title: "Error",
+        description: "Failed to delete test results. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
+  // Group results by test type for compatibility with existing code
+  const groupedResults = Array.isArray(testResults) ? testResults.reduce((acc: any, result: any) => {
+    if (!acc[result.testType]) acc[result.testType] = [];
+    acc[result.testType].push({ when: result.createdAt, ...result.results });
+    return acc;
+  }, {}) : {};
+
+  const add = (testId: string, scoreObj: any) => {
+    saveTestResult.mutate({ testType: testId, results: scoreObj });
   };
-  const add = (testId: string, scoreObj: any) => setResults((r) => addResult(r, testId, scoreObj));
-  return { results, add, resetAll };
+
+  const resetAll = () => {
+    deleteTestResults.mutate(undefined);
+  };
+
+  const clearTest = (testId: string) => {
+    deleteTestResults.mutate(testId);
+  };
+
+  return { 
+    results: groupedResults, 
+    add, 
+    resetAll, 
+    clearTest,
+    isLoading: saveTestResult.isPending || deleteTestResults.isPending 
+  };
 }
 
 // Shell Component
 function Shell({ children }: { children: React.ReactNode }) {
-  const { resetAll } = useLocalResults();
+  const { user } = useAuth();
+  const { resetAll } = useTestResults();
   
   return (
     <div className="min-h-screen bg-gray-50 text-gray-900">
@@ -31,13 +120,35 @@ function Shell({ children }: { children: React.ReactNode }) {
           <Brain className="w-6 h-6" data-testid="brain-icon" />
           <h1 className="text-xl font-semibold">Cognitive Check</h1>
           <div className="ml-auto flex items-center gap-4">
-            <span className="text-sm text-gray-500">Private • Stored on your device</span>
+            {user ? (
+              <div className="flex items-center gap-3">
+                {(user as any).profileImageUrl && (
+                  <img 
+                    src={(user as any).profileImageUrl} 
+                    alt="Profile" 
+                    className="w-6 h-6 rounded-full" 
+                    data-testid="user-avatar"
+                  />
+                )}
+                <span className="text-sm text-gray-600">
+                  {(user as any).firstName || (user as any).email}
+                </span>
+              </div>
+            ) : null}
+            <span className="text-sm text-gray-500">Secure • Cloud stored</span>
             <button 
               onClick={resetAll}
               className="text-sm text-red-600 hover:text-red-700 hover:underline"
               data-testid="button-reset-all"
             >
               Reset All Data
+            </button>
+            <button
+              onClick={() => window.location.href = '/api/logout'}
+              className="text-sm text-gray-600 hover:text-gray-700 hover:underline"
+              data-testid="button-logout"
+            >
+              Sign Out
             </button>
           </div>
         </div>
@@ -54,7 +165,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 }
 
 // Dashboard Component
-function Dashboard({ results }: { results: TestResults }) {
+function Dashboard({ results }: { results: any }) {
   const tests = [
     { id: "rt", name: "Reaction Time", icon: Activity, color: "blue" },
     { id: "nback", name: "2-Back", icon: Brain, color: "purple" },
@@ -616,13 +727,23 @@ function HistoryView({ id, name, results, onClear }: {
 
 // Main App Component
 export default function CognitiveTestApp() {
-  const { results, add, resetAll } = useLocalResults();
+  const { results, add, clearTest, isLoading } = useTestResults();
 
   const onSave = (id: string) => (payload: any) => add(id, payload);
-  const clearTest = (id: string) => () => {
-    clearTestResults(id);
-    window.location.reload();
-  };
+  const handleClearTest = (id: string) => () => clearTest(id);
+
+  if (isLoading) {
+    return (
+      <Shell>
+        <div className="flex items-center justify-center py-12">
+          <div className="text-center">
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-4"></div>
+            <p className="text-gray-600">Processing...</p>
+          </div>
+        </div>
+      </Shell>
+    );
+  }
 
   return (
     <Shell>
@@ -678,10 +799,10 @@ export default function CognitiveTestApp() {
             <p className="text-gray-600">View your cognitive performance trends over time</p>
           </div>
           
-          <HistoryView id="rt" name="Reaction Time" results={results.rt} onClear={clearTest("rt")} />
-          <HistoryView id="nback" name="2-Back" results={results.nback} onClear={clearTest("nback")} />
-          <HistoryView id="digit" name="Digit Span" results={results.digit} onClear={clearTest("digit")} />
-          <HistoryView id="stroop" name="Stroop" results={results.stroop} onClear={clearTest("stroop")} />
+          <HistoryView id="rt" name="Reaction Time" results={results.rt} onClear={handleClearTest("rt")} />
+          <HistoryView id="nback" name="2-Back" results={results.nback} onClear={handleClearTest("nback")} />
+          <HistoryView id="digit" name="Digit Span" results={results.digit} onClear={handleClearTest("digit")} />
+          <HistoryView id="stroop" name="Stroop" results={results.stroop} onClear={handleClearTest("stroop")} />
         </TabsContent>
       </Tabs>
     </Shell>
