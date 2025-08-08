@@ -14,10 +14,8 @@ import { loadResults, addResult, clearAllResults, clearTestResults } from "@/lib
 // Removed authentication-related hook - using localStorage directly
 
 // Shell Component
-function Shell({ children, user, isAuthenticated, resetAll }: { 
+function Shell({ children, resetAll }: { 
   children: React.ReactNode;
-  user: any;
-  isAuthenticated: boolean;
   resetAll: () => void;
 }) {
   
@@ -28,58 +26,21 @@ function Shell({ children, user, isAuthenticated, resetAll }: {
           <Brain className="w-6 h-6" data-testid="brain-icon" />
           <h1 className="text-xl font-semibold">Cognitive Check</h1>
           <div className="ml-auto flex items-center gap-4">
-            {isAuthenticated ? (
-              <>
-                {user && (
-                  <div className="flex items-center gap-3">
-                    {(user as any).profileImageUrl && (
-                      <img 
-                        src={(user as any).profileImageUrl} 
-                        alt="Profile" 
-                        className="w-6 h-6 rounded-full" 
-                        data-testid="user-avatar"
-                      />
-                    )}
-                    <span className="text-sm text-gray-600">
-                      {(user as any).firstName || (user as any).email}
-                    </span>
-                  </div>
-                )}
-                <span className="text-sm text-gray-500">Secure • Cloud stored</span>
-                <button 
-                  onClick={resetAll}
-                  className="text-sm text-red-600 hover:text-red-700 hover:underline"
-                  data-testid="button-reset-all"
-                >
-                  Reset All Data
-                </button>
-                <button
-                  onClick={() => window.location.href = '/api/logout'}
-                  className="text-sm text-gray-600 hover:text-gray-700 hover:underline"
-                  data-testid="button-logout"
-                >
-                  Sign Out
-                </button>
-              </>
-            ) : (
-              <>
-                <span className="text-sm text-yellow-600 bg-yellow-50 px-2 py-1 rounded">Trial Mode • Results not saved</span>
-                <button 
-                  onClick={resetAll}
-                  className="text-sm text-red-600 hover:text-red-700 hover:underline"
-                  data-testid="button-reset-all"
-                >
-                  Clear Local Data
-                </button>
-                <button
-                  onClick={() => window.location.href = '/api/login'}
-                  className="text-sm bg-blue-600 text-white px-3 py-1 rounded hover:bg-blue-700"
-                  data-testid="button-sign-in"
-                >
-                  Sign In to Save
-                </button>
-              </>
-            )}
+            <span className="text-sm text-blue-600 bg-blue-50 px-2 py-1 rounded">Local Storage • Results saved on device</span>
+            <button 
+              onClick={resetAll}
+              className="text-sm text-red-600 hover:text-red-700 hover:underline"
+              data-testid="button-reset-all"
+            >
+              Clear All Data
+            </button>
+            <button
+              onClick={() => window.location.href = '/api/login'}
+              className="text-sm bg-blue-600 text-white px-3 py-1 rounded hover:bg-blue-700"
+              data-testid="button-sign-in"
+            >
+              Sign In to Save to Cloud
+            </button>
           </div>
         </div>
       </header>
@@ -702,7 +663,7 @@ export default function CognitiveTestApp() {
   const handleClearTest = (id: string) => () => clearTest(id);
 
   return (
-    <Shell user={null} isAuthenticated={false} resetAll={resetAll}>
+    <Shell resetAll={resetAll}>
       <Tabs defaultValue="dashboard" className="w-full">
         <TabsList className="grid w-full grid-cols-3 mb-8">
           <TabsTrigger value="dashboard" data-testid="tab-dashboard">
