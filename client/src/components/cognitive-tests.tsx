@@ -8,145 +8,18 @@ import { Label } from "@/components/ui/label";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, LineChart, Line, CartesianGrid } from "recharts";
 import { ChevronRight, Play, Square, RefreshCcw, History, Brain, Activity, Save } from "lucide-react";
 import { ms, mean, stdev, formatDate, scoreForChart } from "@/lib/test-utils";
-import { useAuth } from "@/hooks/useAuth";
-import { isUnauthorizedError } from "@/lib/authUtils";
 import { useToast } from "@/hooks/use-toast";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiRequest } from "@/lib/queryClient";
 import { loadResults, addResult, clearAllResults, clearTestResults } from "@/lib/storage";
 
-function useTestResults() {
-  const { toast } = useToast();
-  const queryClient = useQueryClient();
-  const { isAuthenticated } = useAuth();
-  const [localResults, setLocalResults] = useState(() => loadResults());
-  
-  // For authenticated users, fetch from API
-  const { data: apiResults = [] } = useQuery({
-    queryKey: ["/api/test-results"],
-    retry: false,
-    enabled: isAuthenticated, // Only fetch if authenticated
-  });
-
-  const saveTestResult = useMutation({
-    mutationFn: async (data: { testType: string; results: any }) => {
-      if (isAuthenticated) {
-        return await apiRequest("/api/test-results", "POST", data);
-      } else {
-        // Save to local storage for unauthenticated users
-        addResult(data.testType, data.results);
-        setLocalResults(loadResults());
-        return data;
-      }
-    },
-    onSuccess: () => {
-      if (isAuthenticated) {
-        queryClient.invalidateQueries({ queryKey: ["/api/test-results"] });
-      }
-    },
-    onError: (error: Error) => {
-      if (isUnauthorizedError(error)) {
-        toast({
-          title: "Unauthorized",
-          description: "You are logged out. Logging in again...",
-          variant: "destructive",
-        });
-        setTimeout(() => {
-          window.location.href = "/api/login";
-        }, 500);
-        return;
-      }
-      toast({
-        title: "Error",
-        description: "Failed to save test result. Please try again.",
-        variant: "destructive",
-      });
-    },
-  });
-
-  const deleteTestResults = useMutation({
-    mutationFn: async (testType?: string) => {
-      const url = testType 
-        ? `/api/test-results?testType=${testType}` 
-        : "/api/test-results";
-      return await apiRequest(url, "DELETE");
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/test-results"] });
-    },
-    onError: (error: Error) => {
-      if (isUnauthorizedError(error)) {
-        toast({
-          title: "Unauthorized",
-          description: "You are logged out. Logging in again...",
-          variant: "destructive",
-        });
-        setTimeout(() => {
-          window.location.href = "/api/login";
-        }, 500);
-        return;
-      }
-      toast({
-        title: "Error",
-        description: "Failed to delete test results. Please try again.",
-        variant: "destructive",
-      });
-    },
-  });
-
-  // Choose data source based on authentication
-  const rawResults = isAuthenticated ? apiResults : localResults;
-  
-  // Group results by test type for compatibility with existing code
-  const groupedResults = isAuthenticated 
-    ? (Array.isArray(apiResults) ? apiResults.reduce((acc: any, result: any) => {
-        if (!acc[result.testType]) acc[result.testType] = [];
-        acc[result.testType].push({ when: result.createdAt, ...result.results });
-        return acc;
-      }, {}) : {})
-    : localResults;
-
-  const add = (testId: string, scoreObj: any) => {
-    if (isAuthenticated) {
-      saveTestResult.mutate({ testType: testId, results: scoreObj });
-    } else {
-      // For unauthenticated users, save to localStorage
-      addResult(testId, scoreObj);
-      setLocalResults(loadResults());
-    }
-  };
-
-  const resetAll = () => {
-    if (isAuthenticated) {
-      deleteTestResults.mutate(undefined);
-    } else {
-      clearAllResults();
-      setLocalResults({});
-    }
-  };
-
-  const clearTest = (testId: string) => {
-    if (isAuthenticated) {
-      deleteTestResults.mutate(testId);
-    } else {
-      clearTestResults(testId);
-      setLocalResults(loadResults());
-    }
-  };
-
-  return { 
-    results: groupedResults, 
-    add, 
-    resetAll, 
-    clearTest,
-    isLoading: isAuthenticated ? (saveTestResult.isPending || deleteTestResults.isPending) : false
-  };
-}
+// Removed authentication-related hook - using localStorage directly
 
 // Shell Component
-function Shell({ children }: { children: React.ReactNode }) {
-  const { user, isAuthenticated } = useAuth();
-  const { resetAll } = useTestResults();
+function Shell({ children, user, isAuthenticated, resetAll }: { 
+  children: React.ReactNode;
+  user: any;
+  isAuthenticated: boolean;
+  resetAll: () => void;
+}) {
   
   return (
     <div className="min-h-screen bg-gray-50 text-gray-900">
@@ -701,17 +574,14 @@ function ResultCard({ title, stats, onSave, onRetry }: {
   onSave: () => void;
   onRetry: () => void;
 }) {
-  const { isAuthenticated } = useAuth();
   const { toast } = useToast();
 
   const handleSave = () => {
-    if (!isAuthenticated) {
-      toast({
-        title: "Sign In to Save Results",
-        description: "Your results will be temporarily saved locally. Sign in to save them permanently to the cloud.",
-        variant: "default",
-      });
-    }
+    toast({
+      title: "Results Saved",
+      description: "Your results have been saved locally on this device.",
+      variant: "default",
+    });
     onSave();
   };
 
@@ -727,23 +597,21 @@ function ResultCard({ title, stats, onSave, onRetry }: {
             </div>
           ))}
         </div>
-        {!isAuthenticated && (
-          <div className="mt-3 p-3 bg-blue-50 border border-blue-200 rounded-lg text-sm">
-            <p className="text-blue-800 mb-2">
-              <strong>Trial Mode:</strong> Results will be saved locally on this device only.
-            </p>
-            <button
-              onClick={() => window.location.href = '/api/login'}
-              className="text-blue-600 hover:text-blue-700 underline font-medium"
-              data-testid="button-sign-in-to-save"
-            >
-              Sign in to save results permanently →
-            </button>
-          </div>
-        )}
+        <div className="mt-3 p-3 bg-blue-50 border border-blue-200 rounded-lg text-sm">
+          <p className="text-blue-800 mb-2">
+            <strong>Local Storage:</strong> Results are saved locally on this device only.
+          </p>
+          <button
+            onClick={() => window.location.href = '/api/login'}
+            className="text-blue-600 hover:text-blue-700 underline font-medium"
+            data-testid="button-sign-in-to-save"
+          >
+            Sign in to save results permanently →
+          </button>
+        </div>
         <div className="mt-4 flex gap-2">
           <Button onClick={handleSave} className="inline-flex items-center gap-2" data-testid="button-save-result">
-            <Save className="w-4 h-4" /> {isAuthenticated ? 'Save' : 'Save Locally'}
+            <Save className="w-4 h-4" /> Save Locally
           </Button>
           <Button variant="secondary" onClick={onRetry} className="inline-flex items-center gap-2" data-testid="button-retry-test">
             <RefreshCcw className="w-4 h-4"/> Retry
@@ -812,26 +680,29 @@ function HistoryView({ id, name, results, onClear }: {
 
 // Main App Component
 export default function CognitiveTestApp() {
-  const { results, add, clearTest, isLoading } = useTestResults();
+  // Simplified version - use localStorage only for now
+  const [localResults, setLocalResults] = useState(() => loadResults());
+  
+  const add = (testId: string, scoreObj: any) => {
+    const newResults = addResult(localResults, testId, scoreObj);
+    setLocalResults(newResults);
+  };
+
+  const resetAll = () => {
+    clearAllResults();
+    setLocalResults({});
+  };
+
+  const clearTest = (testId: string) => {
+    clearTestResults(testId);
+    setLocalResults(loadResults());
+  };
 
   const onSave = (id: string) => (payload: any) => add(id, payload);
   const handleClearTest = (id: string) => () => clearTest(id);
 
-  if (isLoading) {
-    return (
-      <Shell>
-        <div className="flex items-center justify-center py-12">
-          <div className="text-center">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-4"></div>
-            <p className="text-gray-600">Processing...</p>
-          </div>
-        </div>
-      </Shell>
-    );
-  }
-
   return (
-    <Shell>
+    <Shell user={null} isAuthenticated={false} resetAll={resetAll}>
       <Tabs defaultValue="dashboard" className="w-full">
         <TabsList className="grid w-full grid-cols-3 mb-8">
           <TabsTrigger value="dashboard" data-testid="tab-dashboard">
@@ -849,7 +720,7 @@ export default function CognitiveTestApp() {
         </TabsList>
 
         <TabsContent value="dashboard">
-          <Dashboard results={results} />
+          <Dashboard results={localResults} />
         </TabsContent>
 
         <TabsContent value="tests" className="space-y-6">
@@ -884,10 +755,10 @@ export default function CognitiveTestApp() {
             <p className="text-gray-600">View your cognitive performance trends over time</p>
           </div>
           
-          <HistoryView id="rt" name="Reaction Time" results={results.rt} onClear={handleClearTest("rt")} />
-          <HistoryView id="nback" name="2-Back" results={results.nback} onClear={handleClearTest("nback")} />
-          <HistoryView id="digit" name="Digit Span" results={results.digit} onClear={handleClearTest("digit")} />
-          <HistoryView id="stroop" name="Stroop" results={results.stroop} onClear={handleClearTest("stroop")} />
+          <HistoryView id="rt" name="Reaction Time" results={localResults.rt || []} onClear={handleClearTest("rt")} />
+          <HistoryView id="nback" name="2-Back" results={localResults.nback || []} onClear={handleClearTest("nback")} />
+          <HistoryView id="digit" name="Digit Span" results={localResults.digit || []} onClear={handleClearTest("digit")} />
+          <HistoryView id="stroop" name="Stroop" results={localResults.stroop || []} onClear={handleClearTest("stroop")} />
         </TabsContent>
       </Tabs>
     </Shell>
