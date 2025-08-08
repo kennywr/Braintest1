@@ -13,14 +13,19 @@ import { isUnauthorizedError } from "@/lib/authUtils";
 import { useToast } from "@/hooks/use-toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
+import { loadResults, addResult, clearAllResults, clearTestResults } from "@/lib/storage";
 
 function useTestResults() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const { isAuthenticated } = useAuth();
+  const [localResults, setLocalResults] = useState(() => loadResults());
   
-  const { data: testResults = [] } = useQuery({
+  // For authenticated users, fetch from API
+  const { data: apiResults = [] } = useQuery({
     queryKey: ["/api/test-results"],
     retry: false,
+    enabled: isAuthenticated, // Only fetch if authenticated
   });
 
   const saveTestResult = useMutation({
@@ -80,23 +85,44 @@ function useTestResults() {
     },
   });
 
+  // Choose data source based on authentication
+  const rawResults = isAuthenticated ? apiResults : localResults;
+  
   // Group results by test type for compatibility with existing code
-  const groupedResults = Array.isArray(testResults) ? testResults.reduce((acc: any, result: any) => {
-    if (!acc[result.testType]) acc[result.testType] = [];
-    acc[result.testType].push({ when: result.createdAt, ...result.results });
-    return acc;
-  }, {}) : {};
+  const groupedResults = isAuthenticated 
+    ? (Array.isArray(apiResults) ? apiResults.reduce((acc: any, result: any) => {
+        if (!acc[result.testType]) acc[result.testType] = [];
+        acc[result.testType].push({ when: result.createdAt, ...result.results });
+        return acc;
+      }, {}) : {})
+    : localResults;
 
   const add = (testId: string, scoreObj: any) => {
-    saveTestResult.mutate({ testType: testId, results: scoreObj });
+    if (isAuthenticated) {
+      saveTestResult.mutate({ testType: testId, results: scoreObj });
+    } else {
+      // For unauthenticated users, save to localStorage
+      const newResults = addResult(localResults, testId, scoreObj);
+      setLocalResults(newResults);
+    }
   };
 
   const resetAll = () => {
-    deleteTestResults.mutate(undefined);
+    if (isAuthenticated) {
+      deleteTestResults.mutate(undefined);
+    } else {
+      clearAllResults();
+      setLocalResults({});
+    }
   };
 
   const clearTest = (testId: string) => {
-    deleteTestResults.mutate(testId);
+    if (isAuthenticated) {
+      deleteTestResults.mutate(testId);
+    } else {
+      clearTestResults(testId);
+      setLocalResults(loadResults());
+    }
   };
 
   return { 
@@ -104,13 +130,13 @@ function useTestResults() {
     add, 
     resetAll, 
     clearTest,
-    isLoading: saveTestResult.isPending || deleteTestResults.isPending 
+    isLoading: isAuthenticated ? (saveTestResult.isPending || deleteTestResults.isPending) : false
   };
 }
 
 // Shell Component
 function Shell({ children }: { children: React.ReactNode }) {
-  const { user } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const { resetAll } = useTestResults();
   
   return (
@@ -120,36 +146,58 @@ function Shell({ children }: { children: React.ReactNode }) {
           <Brain className="w-6 h-6" data-testid="brain-icon" />
           <h1 className="text-xl font-semibold">Cognitive Check</h1>
           <div className="ml-auto flex items-center gap-4">
-            {user ? (
-              <div className="flex items-center gap-3">
-                {(user as any).profileImageUrl && (
-                  <img 
-                    src={(user as any).profileImageUrl} 
-                    alt="Profile" 
-                    className="w-6 h-6 rounded-full" 
-                    data-testid="user-avatar"
-                  />
+            {isAuthenticated ? (
+              <>
+                {user && (
+                  <div className="flex items-center gap-3">
+                    {(user as any).profileImageUrl && (
+                      <img 
+                        src={(user as any).profileImageUrl} 
+                        alt="Profile" 
+                        className="w-6 h-6 rounded-full" 
+                        data-testid="user-avatar"
+                      />
+                    )}
+                    <span className="text-sm text-gray-600">
+                      {(user as any).firstName || (user as any).email}
+                    </span>
+                  </div>
                 )}
-                <span className="text-sm text-gray-600">
-                  {(user as any).firstName || (user as any).email}
-                </span>
-              </div>
-            ) : null}
-            <span className="text-sm text-gray-500">Secure • Cloud stored</span>
-            <button 
-              onClick={resetAll}
-              className="text-sm text-red-600 hover:text-red-700 hover:underline"
-              data-testid="button-reset-all"
-            >
-              Reset All Data
-            </button>
-            <button
-              onClick={() => window.location.href = '/api/logout'}
-              className="text-sm text-gray-600 hover:text-gray-700 hover:underline"
-              data-testid="button-logout"
-            >
-              Sign Out
-            </button>
+                <span className="text-sm text-gray-500">Secure • Cloud stored</span>
+                <button 
+                  onClick={resetAll}
+                  className="text-sm text-red-600 hover:text-red-700 hover:underline"
+                  data-testid="button-reset-all"
+                >
+                  Reset All Data
+                </button>
+                <button
+                  onClick={() => window.location.href = '/api/logout'}
+                  className="text-sm text-gray-600 hover:text-gray-700 hover:underline"
+                  data-testid="button-logout"
+                >
+                  Sign Out
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="text-sm text-yellow-600 bg-yellow-50 px-2 py-1 rounded">Trial Mode • Results not saved</span>
+                <button 
+                  onClick={resetAll}
+                  className="text-sm text-red-600 hover:text-red-700 hover:underline"
+                  data-testid="button-reset-all"
+                >
+                  Clear Local Data
+                </button>
+                <button
+                  onClick={() => window.location.href = '/api/login'}
+                  className="text-sm bg-blue-600 text-white px-3 py-1 rounded hover:bg-blue-700"
+                  data-testid="button-sign-in"
+                >
+                  Sign In to Save
+                </button>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -644,6 +692,20 @@ function ResultCard({ title, stats, onSave, onRetry }: {
   onSave: () => void;
   onRetry: () => void;
 }) {
+  const { isAuthenticated } = useAuth();
+  const { toast } = useToast();
+
+  const handleSave = () => {
+    if (!isAuthenticated) {
+      toast({
+        title: "Sign In to Save Results",
+        description: "Your results will be temporarily saved locally. Sign in to save them permanently to the cloud.",
+        variant: "default",
+      });
+    }
+    onSave();
+  };
+
   return (
     <Card className="rounded-2xl shadow-sm">
       <CardContent className="p-5">
@@ -656,9 +718,23 @@ function ResultCard({ title, stats, onSave, onRetry }: {
             </div>
           ))}
         </div>
+        {!isAuthenticated && (
+          <div className="mt-3 p-3 bg-blue-50 border border-blue-200 rounded-lg text-sm">
+            <p className="text-blue-800 mb-2">
+              <strong>Trial Mode:</strong> Results will be saved locally on this device only.
+            </p>
+            <button
+              onClick={() => window.location.href = '/api/login'}
+              className="text-blue-600 hover:text-blue-700 underline font-medium"
+              data-testid="button-sign-in-to-save"
+            >
+              Sign in to save results permanently →
+            </button>
+          </div>
+        )}
         <div className="mt-4 flex gap-2">
-          <Button onClick={onSave} className="inline-flex items-center gap-2" data-testid="button-save-result">
-            <Save className="w-4 h-4" /> Save
+          <Button onClick={handleSave} className="inline-flex items-center gap-2" data-testid="button-save-result">
+            <Save className="w-4 h-4" /> {isAuthenticated ? 'Save' : 'Save Locally'}
           </Button>
           <Button variant="secondary" onClick={onRetry} className="inline-flex items-center gap-2" data-testid="button-retry-test">
             <RefreshCcw className="w-4 h-4"/> Retry

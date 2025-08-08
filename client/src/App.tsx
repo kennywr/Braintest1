@@ -24,13 +24,8 @@ function Router() {
 
   return (
     <Switch>
-      {!isAuthenticated ? (
-        <Route path="/" component={Landing} />
-      ) : (
-        <>
-          <Route path="/" component={CognitiveTestApp} />
-        </>
-      )}
+      <Route path="/" component={isAuthenticated ? CognitiveTestApp : Landing} />
+      <Route path="/tests" component={CognitiveTestApp} />
       <Route component={NotFound} />
     </Switch>
   );

@@ -1,8 +1,11 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Brain, Activity, Clock, Target, BarChart3, Shield } from "lucide-react";
+import { useLocation } from "wouter";
 
 export default function Landing() {
+  const [, navigate] = useLocation();
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100">
       <header className="border-b bg-white/80 backdrop-blur">
@@ -67,16 +70,27 @@ export default function Landing() {
           </div>
         </div>
 
-        <div className="text-center">
-          <Button 
-            size="lg" 
-            onClick={() => window.location.href = '/api/login'}
-            className="bg-blue-600 hover:bg-blue-700 px-8 py-3 text-lg"
-            data-testid="button-get-started"
-          >
-            Get Started
-          </Button>
-          <p className="text-sm text-gray-500 mt-2">Free to use • No credit card required</p>
+        <div className="text-center space-y-4">
+          <div className="flex flex-col sm:flex-row gap-3 justify-center">
+            <Button 
+              size="lg" 
+              onClick={() => navigate('/tests')}
+              variant="outline"
+              className="px-8 py-3 text-lg"
+              data-testid="button-try-tests"
+            >
+              Try Tests Now
+            </Button>
+            <Button 
+              size="lg" 
+              onClick={() => window.location.href = '/api/login'}
+              className="bg-blue-600 hover:bg-blue-700 px-8 py-3 text-lg"
+              data-testid="button-get-started"
+            >
+              Sign In & Save Results
+            </Button>
+          </div>
+          <p className="text-sm text-gray-500">Try tests without signing up • Sign in to save your progress</p>
         </div>
       </main>
 
