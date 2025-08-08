@@ -111,8 +111,8 @@ function useTestResults() {
       saveTestResult.mutate({ testType: testId, results: scoreObj });
     } else {
       // For unauthenticated users, save to localStorage
-      const newResults = addResult(localResults, testId, scoreObj);
-      setLocalResults(newResults);
+      addResult(testId, scoreObj);
+      setLocalResults(loadResults());
     }
   };
 
