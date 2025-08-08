@@ -7,17 +7,22 @@ import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, LineChart, Line, CartesianGrid } from "recharts";
 import { ChevronRight, Play, Square, RefreshCcw, History, Brain, Activity, Save } from "lucide-react";
+import { loadResults, saveResults, addResult, clearTestResults, clearAllResults, TestResults } from "@/lib/storage";
 import { ms, mean, stdev, formatDate, scoreForChart } from "@/lib/test-utils";
-import { useToast } from "@/hooks/use-toast";
-import { loadResults, addResult, clearAllResults, clearTestResults } from "@/lib/storage";
 
-// Removed authentication-related hook - using localStorage directly
+function useLocalResults() {
+  const [results, setResults] = useState<TestResults>(() => loadResults());
+  const resetAll = () => {
+    clearAllResults();
+    setResults({});
+  };
+  const add = (testId: string, scoreObj: any) => setResults((r) => addResult(r, testId, scoreObj));
+  return { results, add, resetAll };
+}
 
 // Shell Component
-function Shell({ children, resetAll }: { 
-  children: React.ReactNode;
-  resetAll: () => void;
-}) {
+function Shell({ children }: { children: React.ReactNode }) {
+  const { resetAll } = useLocalResults();
   
   return (
     <div className="min-h-screen bg-gray-50 text-gray-900">
@@ -26,20 +31,13 @@ function Shell({ children, resetAll }: {
           <Brain className="w-6 h-6" data-testid="brain-icon" />
           <h1 className="text-xl font-semibold">Cognitive Check</h1>
           <div className="ml-auto flex items-center gap-4">
-            <span className="text-sm text-blue-600 bg-blue-50 px-2 py-1 rounded">Local Storage • Results saved on device</span>
+            <span className="text-sm text-gray-500">Private • Stored on your device</span>
             <button 
               onClick={resetAll}
               className="text-sm text-red-600 hover:text-red-700 hover:underline"
               data-testid="button-reset-all"
             >
-              Clear All Data
-            </button>
-            <button
-              onClick={() => window.location.href = '/api/login'}
-              className="text-sm bg-blue-600 text-white px-3 py-1 rounded hover:bg-blue-700"
-              data-testid="button-sign-in"
-            >
-              Sign In to Save to Cloud
+              Reset All Data
             </button>
           </div>
         </div>
@@ -56,7 +54,7 @@ function Shell({ children, resetAll }: {
 }
 
 // Dashboard Component
-function Dashboard({ results }: { results: any }) {
+function Dashboard({ results }: { results: TestResults }) {
   const tests = [
     { id: "rt", name: "Reaction Time", icon: Activity, color: "blue" },
     { id: "nback", name: "2-Back", icon: Brain, color: "purple" },
@@ -535,17 +533,6 @@ function ResultCard({ title, stats, onSave, onRetry }: {
   onSave: () => void;
   onRetry: () => void;
 }) {
-  const { toast } = useToast();
-
-  const handleSave = () => {
-    toast({
-      title: "Results Saved",
-      description: "Your results have been saved locally on this device.",
-      variant: "default",
-    });
-    onSave();
-  };
-
   return (
     <Card className="rounded-2xl shadow-sm">
       <CardContent className="p-5">
@@ -558,21 +545,9 @@ function ResultCard({ title, stats, onSave, onRetry }: {
             </div>
           ))}
         </div>
-        <div className="mt-3 p-3 bg-blue-50 border border-blue-200 rounded-lg text-sm">
-          <p className="text-blue-800 mb-2">
-            <strong>Local Storage:</strong> Results are saved locally on this device only.
-          </p>
-          <button
-            onClick={() => window.location.href = '/api/login'}
-            className="text-blue-600 hover:text-blue-700 underline font-medium"
-            data-testid="button-sign-in-to-save"
-          >
-            Sign in to save results permanently →
-          </button>
-        </div>
         <div className="mt-4 flex gap-2">
-          <Button onClick={handleSave} className="inline-flex items-center gap-2" data-testid="button-save-result">
-            <Save className="w-4 h-4" /> Save Locally
+          <Button onClick={onSave} className="inline-flex items-center gap-2" data-testid="button-save-result">
+            <Save className="w-4 h-4" /> Save
           </Button>
           <Button variant="secondary" onClick={onRetry} className="inline-flex items-center gap-2" data-testid="button-retry-test">
             <RefreshCcw className="w-4 h-4"/> Retry
@@ -641,29 +616,16 @@ function HistoryView({ id, name, results, onClear }: {
 
 // Main App Component
 export default function CognitiveTestApp() {
-  // Simplified version - use localStorage only for now
-  const [localResults, setLocalResults] = useState(() => loadResults());
-  
-  const add = (testId: string, scoreObj: any) => {
-    const newResults = addResult(localResults, testId, scoreObj);
-    setLocalResults(newResults);
-  };
-
-  const resetAll = () => {
-    clearAllResults();
-    setLocalResults({});
-  };
-
-  const clearTest = (testId: string) => {
-    clearTestResults(testId);
-    setLocalResults(loadResults());
-  };
+  const { results, add, resetAll } = useLocalResults();
 
   const onSave = (id: string) => (payload: any) => add(id, payload);
-  const handleClearTest = (id: string) => () => clearTest(id);
+  const clearTest = (id: string) => () => {
+    clearTestResults(id);
+    window.location.reload();
+  };
 
   return (
-    <Shell resetAll={resetAll}>
+    <Shell>
       <Tabs defaultValue="dashboard" className="w-full">
         <TabsList className="grid w-full grid-cols-3 mb-8">
           <TabsTrigger value="dashboard" data-testid="tab-dashboard">
@@ -681,7 +643,7 @@ export default function CognitiveTestApp() {
         </TabsList>
 
         <TabsContent value="dashboard">
-          <Dashboard results={localResults} />
+          <Dashboard results={results} />
         </TabsContent>
 
         <TabsContent value="tests" className="space-y-6">
@@ -716,10 +678,10 @@ export default function CognitiveTestApp() {
             <p className="text-gray-600">View your cognitive performance trends over time</p>
           </div>
           
-          <HistoryView id="rt" name="Reaction Time" results={localResults.rt || []} onClear={handleClearTest("rt")} />
-          <HistoryView id="nback" name="2-Back" results={localResults.nback || []} onClear={handleClearTest("nback")} />
-          <HistoryView id="digit" name="Digit Span" results={localResults.digit || []} onClear={handleClearTest("digit")} />
-          <HistoryView id="stroop" name="Stroop" results={localResults.stroop || []} onClear={handleClearTest("stroop")} />
+          <HistoryView id="rt" name="Reaction Time" results={results.rt} onClear={clearTest("rt")} />
+          <HistoryView id="nback" name="2-Back" results={results.nback} onClear={clearTest("nback")} />
+          <HistoryView id="digit" name="Digit Span" results={results.digit} onClear={clearTest("digit")} />
+          <HistoryView id="stroop" name="Stroop" results={results.stroop} onClear={clearTest("stroop")} />
         </TabsContent>
       </Tabs>
     </Shell>
